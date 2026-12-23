@@ -35,6 +35,7 @@ Supabase подключён к проекту Krill Party RU. В .env.example н
 ## Проверки
 - `npm test` — unit tests доменного движка.
 - `npm run build` — production build.
+- CI blocks high and critical npm advisories; Next.js, Vitest and Zod are pinned to patched releases.
 - SQL integration scenarios were exercised transactionally with rollback.
 - Supabase Cron job `krill-party-timeouts` was verified active; recent executions returned `succeeded`.
 - All eight public tables have RLS enabled.
