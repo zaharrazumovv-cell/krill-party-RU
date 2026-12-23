@@ -285,3 +285,79 @@ drop policy if exists "public reads need cover images" on storage.objects;
 drop policy if exists "users delete own need cover images" on storage.objects;
 drop policy if exists "users update own need cover images" on storage.objects;
 drop policy if exists "users upload own need cover images" on storage.objects;
+
+
+-- Round prompts make every match playable from the first turn.
+create table public.game_topics (
+ id text primary key,
+ prompt text not null unique check(char_length(prompt) between 5 and 120),
+ category text not null,
+ is_active boolean not null default true,
+ created_at timestamptz not null default now()
+);
+insert into public.game_topics(id,prompt,category) values
+('europe-cities','Назови город Европы','География'),
+('world-capitals','Назови столицу любой страны','География'),
+('belarus-cities','Назови город Беларуси','Беларусь'),
+('asian-countries','Назови страну Азии','География'),
+('african-countries','Назови страну Африки','География'),
+('rivers','Назови известную реку','География'),
+('islands','Назови остров','География'),
+('mountains','Назови гору или горный массив','География'),
+('water-animals','Назови животное, которое живёт в воде','Животные'),
+('wild-animals','Назови дикое животное','Животные'),
+('plants','Назови растение или дерево','Природа'),
+('sports','Назови вид спорта','Спорт'),
+('footballers','Назови известного футболиста','Спорт'),
+('dota-heroes','Назови героя Dota 2','Игры'),
+('cs-maps','Назови карту Counter-Strike','Игры'),
+('video-games','Назови компьютерную или консольную игру','Игры'),
+('minecraft-items','Назови предмет из Minecraft','Игры'),
+('anime-characters','Назови персонажа аниме','Культура'),
+('horror-movies','Назови фильм ужасов','Кино'),
+('actors','Назови актёра или актрису','Кино'),
+('rappers','Назови рэп-исполнителя','Музыка'),
+('music-groups','Назови музыкальную группу','Музыка'),
+('albums','Назови музыкальный альбом','Музыка'),
+('car-brands','Назови марку автомобиля','Технологии'),
+('it-companies','Назови IT-компанию','Технологии'),
+('programming-languages','Назови язык программирования','Технологии'),
+('social-networks','Назови социальную сеть','Технологии'),
+('food','Назови блюдо или продукт питания','Еда'),
+('belarus-food','Назови белорусское блюдо','Беларусь'),
+('professions','Назови профессию','Общество'),
+('currencies','Назови валюту','Экономика'),
+('school-subjects','Назови школьный предмет','Образование')
+on conflict(id) do nothing;
+alter table public.matches add column topic_id text references public.game_topics(id);
+update public.matches set topic_id=(select id from public.game_topics where is_active order by id limit 1) where topic_id is null;
+alter table public.matches alter column topic_id set not null;
+alter table public.game_topics enable row level security;
+create policy "active topics are readable" on public.game_topics for select to authenticated using(is_active);
+grant select on public.game_topics to authenticated;
+
+create or replace function public.start_match(p_room_id uuid) returns uuid
+language plpgsql security definer set search_path=public,pg_temp as $$
+declare v_user uuid:=auth.uid(); v_room public.rooms%rowtype; v_count integer; v_match uuid; v_num integer; v_topic text;
+begin
+ if v_user is null then raise exception 'AUTH_REQUIRED'; end if;
+ select * into v_room from public.rooms where id=p_room_id for update;
+ if not found then raise exception 'ROOM_NOT_FOUND'; end if;
+ if v_room.host_id<>v_user then raise exception 'HOST_ONLY'; end if;
+ if v_room.status<>'waiting' then raise exception 'ROOM_NOT_WAITING'; end if;
+ select count(*) into v_count from public.room_players where room_id=p_room_id;
+ if v_count<2 then raise exception 'NEED_TWO_PLAYERS'; end if;
+ if exists(select 1 from public.room_players where room_id=p_room_id and not is_ready) then raise exception 'PLAYERS_NOT_READY'; end if;
+ select id into v_topic from public.game_topics where is_active order by random() limit 1;
+ if v_topic is null then raise exception 'NO_ACTIVE_TOPICS'; end if;
+ select coalesce(max(match_number),0)+1 into v_num from public.matches where room_id=p_room_id;
+ insert into public.matches(room_id,match_number,topic_id,status,current_turn_index,turn_seconds,turn_deadline)
+ values(p_room_id,v_num,v_topic,'active',1,v_room.turn_seconds,now()+(v_room.turn_seconds*interval '1 second'))
+ returning id into v_match;
+ insert into public.match_players(match_id,user_id,seat_index)
+ select v_match,user_id,seat_index from public.room_players where room_id=p_room_id order by seat_index;
+ update public.rooms set status='in_progress' where id=p_room_id;
+ insert into public.game_events(room_id,match_id,actor_id,event_type,payload)
+ values(p_room_id,v_match,v_user,'match_started',jsonb_build_object('players',v_count,'topic_id',v_topic));
+ return v_match;
+end $$;
