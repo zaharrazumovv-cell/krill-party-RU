@@ -242,3 +242,39 @@ begin
  else delete from public.room_players where room_id=p_room_id and user_id=u; if r.host_id=u then update public.rooms set status='finished' where id=p_room_id; end if; end if;
  insert into public.game_events(room_id,actor_id,event_type) values(p_room_id,u,'player_left');
 end $$;
+
+
+-- Keep RLS helper functions outside the exposed PostgREST schema.
+create schema if not exists private;
+revoke all on schema private from public,anon;
+grant usage on schema private to authenticated;
+create or replace function private.is_room_member(p_room_id uuid)
+returns boolean language sql stable security definer set search_path=public,pg_temp as $$
+ select exists(select 1 from public.room_players rp where rp.room_id=p_room_id and rp.user_id=auth.uid())
+$$;
+create or replace function private.is_match_room_member(p_match_id uuid)
+returns boolean language sql stable security definer set search_path=public,pg_temp as $$
+ select exists(select 1 from public.matches m join public.room_players rp on rp.room_id=m.room_id where m.id=p_match_id and rp.user_id=auth.uid())
+$$;
+grant execute on function private.is_room_member(uuid),private.is_match_room_member(uuid) to authenticated;
+drop policy if exists "authenticated users see public rooms and their own rooms" on public.rooms;
+create policy "authenticated users see public rooms and their own rooms" on public.rooms for select to authenticated using((visibility='public' and status='waiting') or host_id=(select auth.uid()) or private.is_room_member(id));
+drop policy if exists "room participants can view players" on public.room_players;
+create policy "room participants can view players" on public.room_players for select to authenticated using(private.is_room_member(room_id));
+drop policy if exists "room participants can view matches" on public.matches;
+create policy "room participants can view matches" on public.matches for select to authenticated using(private.is_room_member(room_id));
+drop policy if exists "room participants can view match players" on public.match_players;
+create policy "room participants can view match players" on public.match_players for select to authenticated using(private.is_match_room_member(match_id));
+drop policy if exists "room participants can view answers" on public.answers;
+create policy "room participants can view answers" on public.answers for select to authenticated using(private.is_match_room_member(match_id));
+drop policy if exists "room participants can view events" on public.game_events;
+create policy "room participants can view events" on public.game_events for select to authenticated using(private.is_room_member(room_id));
+revoke all on function public.is_room_member(uuid),public.is_match_room_member(uuid) from public,anon,authenticated;
+create or replace function public.list_public_rooms()
+returns table(id uuid,code text,name text,host_id uuid,host_name text,player_count bigint,max_players smallint,turn_seconds smallint,created_at timestamptz)
+language sql stable security invoker set search_path=public,pg_temp as $$
+ select r.id,r.code,r.name,r.host_id,p.display_name,(select count(*) from public.room_players rp where rp.room_id=r.id),r.max_players,r.turn_seconds,r.created_at
+ from public.rooms r join public.profiles p on p.id=r.host_id where r.visibility='public' and r.status='waiting' order by r.created_at desc limit 100
+$$;
+revoke all on function public.list_public_rooms() from public;
+grant execute on function public.list_public_rooms() to anon,authenticated;
