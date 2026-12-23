@@ -18,3 +18,5 @@ jobs:
       - run: npm run build
 
 # CI runs on each workflow definition update and can also be started manually.
+
+# Revalidate the latest application changes.
