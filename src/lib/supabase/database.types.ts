@@ -424,6 +424,7 @@ export type Database = {
           turn_seconds: number
         }[]
       }
+      reconnect_room: { Args: { p_room_id: string }; Returns: Json }
       resolve_timeout: { Args: { p_match_id: string }; Returns: Json }
       set_ready: {
         Args: { p_ready: boolean; p_room_id: string }
