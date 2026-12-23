@@ -212,3 +212,33 @@ do $$ begin
  alter publication supabase_realtime add table public.matches; alter publication supabase_realtime add table public.match_players;
  alter publication supabase_realtime add table public.answers; alter publication supabase_realtime add table public.game_events;
 exception when duplicate_object then null; end $$;
+
+
+-- Defense-in-depth: only room participants may resolve expired turns or leave.
+create or replace function public.resolve_timeout(p_match_id uuid)
+returns jsonb language plpgsql security definer set search_path=public,pg_temp as $$
+declare m public.matches%rowtype; p public.match_players%rowtype; remaining smallint;
+begin
+ if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+ select * into m from public.matches where id=p_match_id for update;
+ if not found or m.status<>'active' then raise exception 'MATCH_NOT_ACTIVE'; end if;
+ if not exists(select 1 from public.room_players rp where rp.room_id=m.room_id and rp.user_id=auth.uid()) then raise exception 'NOT_ROOM_MEMBER'; end if;
+ if m.turn_deadline>now() then raise exception 'TURN_NOT_EXPIRED'; end if;
+ select * into p from public.match_players where match_id=p_match_id and seat_index=m.current_turn_index and lives>0 for update;
+ if not found then raise exception 'CURRENT_PLAYER_NOT_FOUND'; end if;
+ update public.match_players set lives=lives-1,eliminated_at=case when lives=1 then now() else eliminated_at end where id=p.id returning lives into remaining;
+ perform public._advance_turn(p_match_id,p.user_id,case when remaining=0 then 'player_eliminated' else 'player_lost_life' end,jsonb_build_object('user_id',p.user_id,'lives_left',remaining,'reason','timeout'));
+ return jsonb_build_object('user_id',p.user_id,'lives_left',remaining);
+end $$;
+create or replace function public.leave_room(p_room_id uuid)
+returns void language plpgsql security definer set search_path=public,pg_temp as $$
+declare u uuid:=auth.uid(); r public.rooms%rowtype;
+begin
+ if u is null then raise exception 'AUTH_REQUIRED'; end if;
+ select * into r from public.rooms where id=p_room_id for update;
+ if not found then raise exception 'ROOM_NOT_FOUND'; end if;
+ if not exists(select 1 from public.room_players where room_id=p_room_id and user_id=u) then raise exception 'NOT_ROOM_MEMBER'; end if;
+ if r.status='in_progress' then update public.room_players set is_connected=false,last_seen_at=now() where room_id=p_room_id and user_id=u;
+ else delete from public.room_players where room_id=p_room_id and user_id=u; if r.host_id=u then update public.rooms set status='finished' where id=p_room_id; end if; end if;
+ insert into public.game_events(room_id,actor_id,event_type) values(p_room_id,u,'player_left');
+end $$;
