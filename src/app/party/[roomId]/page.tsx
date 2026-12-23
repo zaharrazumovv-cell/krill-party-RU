@@ -10,10 +10,10 @@ export default function RoomPage(){
  const params=useParams<{roomId:string}>();const router=useRouter();const [room,setRoom]=useState<Room|null>(null);const [players,setPlayers]=useState<Player[]>([]);
  const [userId,setUserId]=useState<string|null>(null);const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);
  const load=useCallback(async()=>{const s=getSupabase();const [{data:{user}},{data:roomData,error:roomError}]=await Promise.all([s.auth.getUser(),s.from("rooms").select("*").eq("id",params.roomId).single()]);
- if(roomError)throw roomError;if(!roomData)throw new Error("Комната не найдена.");setRoom(roomData);setUserId(user?.id??null);
+ if(roomError)throw roomError;const roomRow=roomData as unknown as Room|null;if(!roomRow)throw new Error("Комната не найдена.");setRoom(roomRow);setUserId(user?.id??null);
  const {data:members,error}=await s.from("room_players").select("user_id,seat_index,role,is_ready,is_connected").eq("room_id",params.roomId).order("seat_index");
- if(error)throw error;const ids=(members??[]).map(x=>x.user_id);const {data:profiles}=ids.length?await s.from("profiles").select("id,display_name").in("id",ids):{data:[]};
- const names=new Map((profiles??[]).map(p=>[p.id,p.display_name]));setPlayers((members??[]).map(x=>({...x,display_name:names.get(x.user_id)??"Игрок"})));
+ if(error)throw error;const memberRows=(members??[]) as unknown as Array<{user_id:string;seat_index:number;role:string;is_ready:boolean;is_connected:boolean}>;const ids=memberRows.map(x=>x.user_id);const {data:profiles}=ids.length?await s.from("profiles").select("id,display_name").in("id",ids):{data:[]};
+ const names=new Map((profiles??[]).map(p=>[p.id,p.display_name]));setPlayers(memberRows.map(x=>({...x,display_name:names.get(x.user_id)??"Игрок"})));
  },[params.roomId]);
  useEffect(()=>{void load().catch(e=>setNotice(e.message));const s=getSupabase();const channel=s.channel("room-"+params.roomId).on("postgres_changes",{event:"*",schema:"public",table:"room_players",filter:"room_id=eq."+params.roomId},()=>void load()).on("postgres_changes",{event:"*",schema:"public",table:"rooms",filter:"id=eq."+params.roomId},()=>void load()).subscribe();return()=>{void s.removeChannel(channel)}},[load,params.roomId]);
  async function ready(){setBusy(true);try{const p=players.find(x=>x.user_id===userId);const {error}=await getSupabase().rpc("set_ready",{p_room_id:params.roomId,p_ready:!p?.is_ready});if(error)throw error;await load()}catch(e){setNotice(e instanceof Error?e.message:"Не удалось обновить готовность.")}finally{setBusy(false)}}
