@@ -272,7 +272,7 @@ create policy "room participants can view events" on public.game_events for sele
 revoke all on function public.is_room_member(uuid),public.is_match_room_member(uuid) from public,anon,authenticated;
 create or replace function public.list_public_rooms()
 returns table(id uuid,code text,name text,host_id uuid,host_name text,player_count bigint,max_players smallint,turn_seconds smallint,created_at timestamptz)
-language sql stable security invoker set search_path=public,pg_temp as $$
+language sql stable security definer set search_path=public,pg_temp as $
  select r.id,r.code,r.name,r.host_id,p.display_name,(select count(*) from public.room_players rp where rp.room_id=r.id),r.max_players,r.turn_seconds,r.created_at
  from public.rooms r join public.profiles p on p.id=r.host_id where r.visibility='public' and r.status='waiting' order by r.created_at desc limit 100
 $$;
