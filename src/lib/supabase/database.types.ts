@@ -113,6 +113,31 @@ export type Database = {
           },
         ]
       }
+      game_topics: {
+        Row: {
+          category: string
+          created_at: string
+          id: string
+          is_active: boolean
+          prompt: string
+        }
+        ComputedFields: never
+        Insert: {
+          category: string
+          created_at?: string
+          id: string
+          is_active?: boolean
+          prompt: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          prompt?: string
+        }
+        Relationships: []
+      }
       match_players: {
         Row: {
           eliminated_at: string | null
@@ -169,6 +194,7 @@ export type Database = {
           room_id: string
           started_at: string
           status: Database["public"]["Enums"]["match_status"]
+          topic_id: string
           turn_deadline: string | null
           turn_number: number
           turn_seconds: number
@@ -184,6 +210,7 @@ export type Database = {
           room_id: string
           started_at?: string
           status?: Database["public"]["Enums"]["match_status"]
+          topic_id: string
           turn_deadline?: string | null
           turn_number?: number
           turn_seconds: number
@@ -198,6 +225,7 @@ export type Database = {
           room_id?: string
           started_at?: string
           status?: Database["public"]["Enums"]["match_status"]
+          topic_id?: string
           turn_deadline?: string | null
           turn_number?: number
           turn_seconds?: number
@@ -209,6 +237,13 @@ export type Database = {
             columns: ["room_id"]
             isOneToOne: false
             referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matches_topic_id_fkey"
+            columns: ["topic_id"]
+            isOneToOne: false
+            referencedRelation: "game_topics"
             referencedColumns: ["id"]
           },
           {
