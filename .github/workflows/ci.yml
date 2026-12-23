@@ -20,3 +20,5 @@ jobs:
 # CI runs on each workflow definition update and can also be started manually.
 
 # Revalidate the latest application changes.
+
+# Re-run CI for the topic-driven match UI.
