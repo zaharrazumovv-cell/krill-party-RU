@@ -9,7 +9,7 @@ type Player={user_id:string;seat_index:number;role:string;is_ready:boolean;is_co
 export default function RoomPage(){
  const params=useParams<{roomId:string}>();const router=useRouter();const [room,setRoom]=useState<Room|null>(null);const [players,setPlayers]=useState<Player[]>([]);
  const [userId,setUserId]=useState<string|null>(null);const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);
- const load=useCallback(async()=>{const s=getSupabase();const [{data:{user}},{data:roomData,error:roomError}]=await Promise.all([s.auth.getUser(),s.from("rooms").select("*").eq("id",params.roomId).single()]);
+ const load=useCallback(async()=>{const s=getSupabase();const {data:{user}}=await s.auth.getUser();if(user){const {error:reconnectError}=await s.rpc("reconnect_room",{p_room_id:params.roomId} as never);if(reconnectError)throw reconnectError;}const {data:roomData,error:roomError}=await s.from("rooms").select("*").eq("id",params.roomId).single();
  if(roomError)throw roomError;const roomRow=roomData as unknown as Room|null;if(!roomRow)throw new Error("Комната не найдена.");setRoom(roomRow);setUserId(user?.id??null);
  const {data:members,error}=await s.from("room_players").select("user_id,seat_index,role,is_ready,is_connected").eq("room_id",params.roomId).order("seat_index");
  if(error)throw error;const memberRows=(members??[]) as unknown as Array<{user_id:string;seat_index:number;role:string;is_ready:boolean;is_connected:boolean}>;const ids=memberRows.map(x=>x.user_id);const {data:profiles}=ids.length?await s.from("profiles").select("id,display_name").in("id",ids):{data:[]};
