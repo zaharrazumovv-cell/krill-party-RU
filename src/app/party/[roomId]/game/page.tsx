@@ -11,10 +11,10 @@ export default function GamePage(){
  const [userId,setUserId]=useState<string|null>(null);const [answer,setAnswer]=useState("");const [notice,setNotice]=useState("");const [busy,setBusy]=useState(false);const [now,setNow]=useState(Date.now());
  const load=useCallback(async()=>{const s=getSupabase();const [{data:{user}},{data:room}]=await Promise.all([s.auth.getUser(),s.from("rooms").select("id").eq("id",params.roomId).single()]);
  if(!room)throw new Error("Комната не найдена.");setUserId(user?.id??null);
- const {data:m,error}=await s.from("matches").select("*").eq("room_id",params.roomId).order("match_number",{ascending:false}).limit(1).maybeSingle();if(error)throw error;if(!m){setMatch(null);return;}setMatch(m);
- const {data:mp,error:mpError}=await s.from("match_players").select("*").eq("match_id",m.id).order("seat_index");if(mpError)throw mpError;
- const ids=(mp??[]).map(x=>x.user_id);const {data:profiles}=ids.length?await s.from("profiles").select("id,display_name").in("id",ids):{data:[]};const names=new Map((profiles??[]).map(p=>[p.id,p.display_name]));
- setPlayers((mp??[]).map(x=>({...x,display_name:names.get(x.user_id)??"Игрок"})));
+ const {data:m,error}=await s.from("matches").select("*").eq("room_id",params.roomId).order("match_number",{ascending:false}).limit(1).maybeSingle();if(error)throw error;const matchRow=m as unknown as Match|null;if(!matchRow){setMatch(null);return;}setMatch(matchRow);
+ const {data:mp,error:mpError}=await s.from("match_players").select("*").eq("match_id",matchRow.id).order("seat_index");if(mpError)throw mpError;
+ const matchPlayers=(mp??[]) as unknown as Array<{user_id:string;seat_index:number;lives:number;score:number}>;const ids=matchPlayers.map(x=>x.user_id);const {data:profiles}=ids.length?await s.from("profiles").select("id,display_name").in("id",ids):{data:[]};const names=new Map((profiles??[]).map(p=>[p.id,p.display_name]));
+ setPlayers(matchPlayers.map(x=>({...x,display_name:names.get(x.user_id)??"Игрок"})));
  },[params.roomId]);
  useEffect(()=>{void load().catch(e=>setNotice(e.message));const s=getSupabase();const ch=s.channel("game-"+params.roomId).on("postgres_changes",{event:"*",schema:"public",table:"matches"},()=>void load()).on("postgres_changes",{event:"*",schema:"public",table:"match_players"},()=>void load()).on("postgres_changes",{event:"*",schema:"public",table:"answers"},()=>void load()).subscribe();const clock=setInterval(()=>setNow(Date.now()),250);return()=>{clearInterval(clock);void s.removeChannel(ch)}},[load,params.roomId]);
  const deadline=match?.turn_deadline?new Date(match.turn_deadline).getTime():0;const seconds=Math.max(0,Math.ceil((deadline-now)/1000));
