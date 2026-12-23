@@ -96,3 +96,16 @@ begin
   end if;
 end;
 $$;
+
+-- Retain only seven days of scheduler execution history.
+do $do$
+begin
+  if not exists (select 1 from cron.job where jobname='krill-party-cron-cleanup') then
+    perform cron.schedule(
+      'krill-party-cron-cleanup',
+      '0 0 * * *',
+      'delete from cron.job_run_details where end_time < now() - interval ''7 days'''
+    );
+  end if;
+end;
+$do$;
