@@ -8,7 +8,7 @@
 3. `cp .env.example .env.local`
 4. `npm run dev`
 
-Supabase уже подключён к проекту Krill Party RU. В .env.example находятся URL проекта и публичный publishable key. Секрет service-role в клиент не добавлять.
+Supabase подключён к проекту Krill Party RU. В .env.example находятся URL проекта и публичный publishable key. Секрет service-role в клиент не добавлять.
 
 ## Текущая функциональность
 - Регистрация и вход по email/password.
@@ -16,21 +16,30 @@ Supabase уже подключён к проекту Krill Party RU. В .env.exa
 - Публичный список комнат с серверным количеством игроков.
 - Создание комнаты, код приглашения, вход по коду.
 - Lobby с участниками, готовностью и запуском матча.
-- Матч с темой раунда (32 встроенные темы), серверным порядком ходов, уникальностью ответов, жизнями, тайм-аутом и победителем.
+- Матч с темой раунда (32 встроенные темы), серверным порядком ходов, уникальностью ответов, жизнями и определением победителя.
+- Независимая от браузера обработка тайм-аутов через Supabase Cron: worker запускается каждые 2 секунды и обрабатывает просроченные ходы на сервере.
+- Восстановление членства при повторном входе в комнату или матч через защищённую RPC.
 - Realtime обновления комнат и состояния игры.
-- RLS для профилей, комнат, игроков, матчей, ответов и событий.
+- RLS на всех таблицах публичной схемы.
 - Все игровые изменения идут через атомарные RPC, прямые INSERT/UPDATE клиенту закрыты.
 
 ## База данных
 Проект Supabase: `fyrrjkwkyzpgjeongzjx`.
-Таблицы: profiles, rooms, room_players, matches, match_players, answers, game_events.
-RPC: create_room, join_room, set_ready, start_match, submit_answer, resolve_timeout, leave_room, list_public_rooms.
-SQL baseline: `supabase/migrations/0001_krill_party_core.sql`.
+Таблицы: profiles, rooms, room_players, matches, match_players, answers, game_events, game_topics.
+Основные RPC: create_room, join_room, set_ready, start_match, submit_answer, resolve_timeout, leave_room, reconnect_room, list_public_rooms.
+Внутренний cron worker: `private.process_due_turns()`.
+Миграции:
+- `supabase/migrations/0001_krill_party_core.sql`
+- `supabase/migrations/0002_server_timeout_scheduler_and_reconnect.sql`
 
-## Тестирование
-`npm test` — unit tests доменного движка.
-`npm run build` — production build.
-Интеграционные SQL-сценарии создания комнаты, входа второго игрока, готовности, запуска матча, приёма ответа, блокировки дубля и штрафа за тайм-аут прогнаны в транзакции с rollback.
+## Проверки
+- `npm test` — unit tests доменного движка.
+- `npm run build` — production build.
+- SQL integration scenarios were exercised transactionally with rollback.
+- Supabase Cron job `krill-party-timeouts` was verified active; recent executions returned `succeeded`.
+- All eight public tables have RLS enabled.
 
-## Ограничения текущего MVP
-Рейтинг редкости ответа и выдача дополнительной жизни пока остаются отдельным этапом серверной валидации. Не доверяем оценку редкости браузеру. Тайм-аут сейчас обрабатывается вызовом RPC со стороны участников после истечения серверного deadline; для production нужен независимый серверный scheduler/worker и восстановление после reconnect.
+## Оставшиеся продуктовые задачи
+- Rarity scoring и дополнительная жизнь требуют точного игрового алгоритма и источника данных о распространённости ответов. Не оцениваем редкость на клиенте и не выдаём бонус без серверной валидации.
+- Нужен полноценный end-to-end тест с двумя реальными аккаунтами и разными устройствами/браузерами.
+- Перед публичным запуском необходимо закрыть high/critical advisories из npm audit и закрепить lockfile.
