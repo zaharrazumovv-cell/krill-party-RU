@@ -278,3 +278,10 @@ language sql stable security definer set search_path=public,pg_temp as $
 $$;
 revoke all on function public.list_public_rooms() from public;
 grant execute on function public.list_public_rooms() to anon,authenticated;
+
+
+-- Remove leftover Wishwell Storage policies. Krill uploads are private until dedicated flows exist.
+drop policy if exists "public reads need cover images" on storage.objects;
+drop policy if exists "users delete own need cover images" on storage.objects;
+drop policy if exists "users update own need cover images" on storage.objects;
+drop policy if exists "users upload own need cover images" on storage.objects;
